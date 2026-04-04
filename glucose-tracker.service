@@ -1,0 +1,15 @@
+[Unit]
+Description=Glucose & Meal Tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/glucose-tracker
+ExecStart=%h/glucose-tracker/venv/bin/python main.py
+Restart=always
+RestartSec=10
+EnvironmentFile=%h/glucose-tracker/.env
+
+[Install]
+WantedBy=default.target
