@@ -25,7 +25,7 @@ from db import (
     insert_meal,
     insert_spike,
 )
-from meal_analyzer import analyze_meal_photo
+from meal_analyzer import analyze_meal_photo, analyze_meal_text
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +149,85 @@ async def _check_spike(ctx, meal_id: int, meal_ts: str):
 
 
 @owner_only
+async def handle_text_meal(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Analyze a text-described meal and log it."""
+    await update.message.reply_text("Analyzing your meal...")
+
+    description = update.message.text.strip()
+    timestamp = datetime.now(timezone.utc).isoformat()
+
+    try:
+        nutrition = analyze_meal_text(description)
+    except Exception:
+        logger.exception("Text meal analysis failed")
+        await update.message.reply_text(
+            "Analysis temporarily unavailable, please try again in a minute."
+        )
+        return
+
+    totals = nutrition.get("totals", {})
+    meal_id = insert_meal(
+        timestamp=timestamp,
+        photo_file_id=None,
+        description=nutrition.get("description", ""),
+        food_items=nutrition.get("food_items", []),
+        calories=totals.get("calories", 0),
+        carbs_g=totals.get("carbs_g", 0),
+        protein_g=totals.get("protein_g", 0),
+        fat_g=totals.get("fat_g", 0),
+        fiber_g=totals.get("fiber_g", 0),
+        estimated_gi=totals.get("estimated_gi"),
+        notes=nutrition.get("notes", ""),
+    )
+
+    # Get current glucose for context
+    recent = get_recent_glucose(limit=1)
+    glucose_context = ""
+    if recent:
+        r = recent[0]
+        glucose_context = f"\n\nCurrent glucose: {r['value_mgdl']:.0f} mg/dL ({r['trend'] or ''})"
+
+    # Build reply
+    items_text = "\n".join(
+        f"  - {item['name']} ~{item.get('portion_estimate', '?')} "
+        f"-- {item.get('calories', 0):.0f} kcal, GI {item.get('glycemic_index', '?')}"
+        for item in nutrition.get("food_items", [])
+    )
+
+    gi = totals.get("estimated_gi")
+    if gi is not None:
+        gi_label = "Low" if gi < 55 else ("Medium" if gi < 70 else "High")
+        gi_text = f"  Fibre: {totals.get('fiber_g', 0):.1f}g  |  Est. GI: {gi_label} ({gi:.0f})"
+    else:
+        gi_text = f"  Fibre: {totals.get('fiber_g', 0):.1f}g"
+
+    reply = (
+        f"{nutrition.get('description', 'Meal logged')}\n\n"
+        f"{items_text}\n\n"
+        f"Totals:\n"
+        f"  Calories: {totals.get('calories', 0):.0f} kcal\n"
+        f"  Carbs: {totals.get('carbs_g', 0):.1f}g  |  "
+        f"Protein: {totals.get('protein_g', 0):.1f}g  |  "
+        f"Fat: {totals.get('fat_g', 0):.1f}g\n"
+        f"{gi_text}"
+        f"{glucose_context}"
+    )
+
+    if nutrition.get("notes"):
+        reply += f"\n\nNote: {nutrition['notes']}"
+
+    await update.message.reply_text(reply)
+    logger.info("Logged text meal %d: %s", meal_id, nutrition.get("description", ""))
+
+    # Schedule spike check in 90 minutes
+    ctx.job_queue.run_once(
+        lambda job_ctx: _check_spike(job_ctx, meal_id, timestamp),
+        when=90 * 60,
+        name=f"spike_check_{meal_id}",
+    )
+
+
+@owner_only
 async def cmd_stats(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     """Show today's summary: meals, calories, carbs, time in range."""
     meals = get_today_meals()
@@ -259,9 +338,10 @@ def build_bot():
     """Build and configure the Telegram bot application."""
     app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).build()
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_meal))
     app.add_handler(CommandHandler("stats", cmd_stats))
     app.add_handler(CommandHandler("last", cmd_last))
     app.add_handler(CommandHandler("spikes", cmd_spikes))
     app.add_handler(CommandHandler("report", cmd_report))
-    logger.info("Telegram bot configured with handlers: photo, /stats, /last, /spikes, /report")
+    logger.info("Telegram bot configured with handlers: photo, text, /stats, /last, /spikes, /report")
     return app
