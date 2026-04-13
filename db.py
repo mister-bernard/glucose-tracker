@@ -5,7 +5,10 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 
+import os
 from config import DB_PATH
+
+ELINA_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "health-elina.db")
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +54,9 @@ CREATE INDEX IF NOT EXISTS idx_meals_ts   ON meals(timestamp);
 
 
 @contextmanager
-def get_db():
+def get_db(db_path: str | None = None):
     """Context manager for database connections with WAL mode."""
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn = sqlite3.connect(db_path or DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     try:
@@ -66,18 +69,19 @@ def get_db():
         conn.close()
 
 
-def init_db():
+def init_db(db_path: str | None = None):
     """Create tables and indexes if they don't exist."""
-    with get_db() as conn:
+    with get_db(db_path) as conn:
         conn.executescript(SCHEMA)
-    logger.info("Database initialized at %s", DB_PATH)
+    logger.info("Database initialized at %s", db_path or DB_PATH)
 
 
 def insert_glucose_reading(timestamp: str, value_mgdl: float, trend: str | None = None,
-                           sensor_id: str | None = None, raw_json: str | None = None) -> int | None:
+                           sensor_id: str | None = None, raw_json: str | None = None,
+                           db_path: str | None = None) -> int | None:
     """Insert a glucose reading, skipping duplicates (UNIQUE on timestamp)."""
     try:
-        with get_db() as conn:
+        with get_db(db_path) as conn:
             cursor = conn.execute(
                 "INSERT INTO glucose_readings (timestamp, value_mgdl, trend, sensor_id, raw_json) "
                 "VALUES (?, ?, ?, ?, ?)",
