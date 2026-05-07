@@ -1,30 +1,38 @@
 #!/usr/bin/env python3
 """
-Log a meal for Elina from natural language description.
-Used by the session-elina agent when Elina reports what she ate.
+Log a meal for the secondary patient from a natural-language description.
+Used by an upstream agent / chat handler when the secondary patient reports
+what they ate. Reads SECONDARY_DB_PATH from config so the same routing
+rules as the glucose poller apply.
 
 Usage:
-    python3 log_elina_meal.py --description "2 eggs and toast" [--time "2026-04-13 09:30"]
-    python3 log_elina_meal.py --description "lunch: chicken salad, 1pm"
-    python3 log_elina_meal.py --list  # show recent meals
+    python3 log_secondary_meal.py --description "2 eggs and toast" [--time "2026-04-13 09:30"]
+    python3 log_secondary_meal.py --description "lunch: chicken salad, 1pm"
+    python3 log_secondary_meal.py --list  # show recent meals
 """
 import argparse
 import json
 import sqlite3
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 
-PROJECT_DIR = Path(__file__).parent
-ELINA_DB = PROJECT_DIR / "health-elina.db"
+from config import SECONDARY_DB_PATH
+
+
+def _db_path() -> str:
+    if not SECONDARY_DB_PATH:
+        sys.exit(
+            "SECONDARY_DB_PATH is not configured. "
+            "Set SECONDARY_PATIENT_ID (and optionally SECONDARY_DB_FILE) in your environment."
+        )
+    return SECONDARY_DB_PATH
 
 
 def log_meal(description: str, timestamp: str | None = None) -> int:
-    """Insert a free-text meal log for Elina. Returns row ID."""
+    """Insert a free-text meal log for the secondary patient. Returns row ID."""
     if timestamp is None:
         timestamp = datetime.now(timezone.utc).isoformat()
     else:
-        # Normalize: if no timezone info, assume UTC
         try:
             dt = datetime.fromisoformat(timestamp)
             if dt.tzinfo is None:
@@ -33,7 +41,7 @@ def log_meal(description: str, timestamp: str | None = None) -> int:
         except ValueError:
             timestamp = datetime.now(timezone.utc).isoformat()
 
-    conn = sqlite3.connect(ELINA_DB)
+    conn = sqlite3.connect(_db_path())
     try:
         cursor = conn.execute(
             "INSERT INTO meals (timestamp, description, food_items, notes) VALUES (?, ?, ?, ?)",
@@ -48,8 +56,8 @@ def log_meal(description: str, timestamp: str | None = None) -> int:
 
 
 def list_meals(limit: int = 10) -> None:
-    """Print recent meals."""
-    conn = sqlite3.connect(ELINA_DB)
+    """Print recent meals from the secondary patient's database."""
+    conn = sqlite3.connect(_db_path())
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(
@@ -67,7 +75,7 @@ def list_meals(limit: int = 10) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Log meals for Elina")
+    parser = argparse.ArgumentParser(description="Log meals for the secondary patient")
     parser.add_argument("--description", "-d", help="Meal description")
     parser.add_argument("--time", "-t", help="Timestamp (ISO or natural, default: now)")
     parser.add_argument("--list", "-l", action="store_true", help="List recent meals")

@@ -6,11 +6,12 @@ from datetime import timezone
 
 from pylibrelinkup import PyLibreLinkUp, APIUrl
 
-from config import LLU_EMAIL, LLU_PASSWORD, LLU_REGION
-from db import insert_glucose_reading, ELINA_DB_PATH
-
-# Elina's patient_id on the shared LLU account — her readings go to health-elina.db
-ELINA_PATIENT_ID = "019d8694-215f-7dd8-b6c6-8723a6802c82"
+from config import (
+    LLU_EMAIL, LLU_PASSWORD, LLU_REGION,
+    SECONDARY_PATIENT_ID, SECONDARY_PATIENT_NAME, SECONDARY_DB_PATH,
+    PRIMARY_PATIENT_NAME,
+)
+from db import insert_glucose_reading
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +36,9 @@ def poll_glucose():
 
         for patient in patients:
             pid = str(patient.patient_id)
-            is_elina = pid == ELINA_PATIENT_ID
-            db_path = ELINA_DB_PATH if is_elina else None
-            label = "Elina" if is_elina else "G"
+            is_secondary = bool(SECONDARY_PATIENT_ID) and pid == SECONDARY_PATIENT_ID
+            db_path = SECONDARY_DB_PATH if is_secondary else None
+            label = SECONDARY_PATIENT_NAME if is_secondary else PRIMARY_PATIENT_NAME
             logger.debug("Polling patient %s (%s) → %s", pid, label, db_path or "health.db")
 
             latest = client.latest(patient_identifier=patient)
