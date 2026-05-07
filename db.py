@@ -5,10 +5,7 @@ import logging
 import sqlite3
 from contextlib import contextmanager
 
-import os
-from config import DB_PATH
-
-ELINA_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "health-elina.db")
+from config import DB_PATH, SECONDARY_DB_PATH
 
 logger = logging.getLogger(__name__)
 
